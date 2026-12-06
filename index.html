@@ -94,8 +94,8 @@ const SPR=[
  mkSpr(SKEL,{h:'#d8d8d8',s:'#e8e8e8',e:'#222222',c:'#cfcfcf',d:'#8a8a8a',p:'#bdbdbd',k:'#999999'}),
  mkSpr(HUM,{h:'#222222',s:'#d9a577',w:'#ffffff',e:'#8a2a2a',c:'#c0392b',p:'#444444',k:'#222222'})];
 let B,S,seed,edits={},slot=0,mode='break',T=40;
-const me={x:0,y:0,vx:0,vy:0,g:false,f:1,hp:10,top:0,rt:0,tool:0,sword:0,mana:100,axe:0};
-const inv={};for(let i=0;i<=20;i++)inv[i]=0;let isClient=false;let DUN=[],mobs=[],drops=[],particles=[],bolts=[];
+const me={x:0,y:0,vx:0,vy:0,g:false,f:1,hp:10,top:0,rt:0,tool:0,sword:0,mana:100,axe:0,anim:0,attackAnim:0};
+const inv={};for(let i=0;i<=20;i++)inv[i]=0;let isClient=false;let DUN=[],VIL=[],villagers=[],mobs=[],drops=[],particles=[],bolts=[];
 const other={x:0,y:0,tx:0,ty:0,f:1,on:false};
 const cam={x:W/2,y:20};
 
@@ -106,7 +106,7 @@ function terrainNoise(x,y){const ix=Math.floor(x),iy=Math.floor(y),fx=sm(x-ix),f
 const a=hash(ix,iy),b=hash(ix+1,iy),c=hash(ix,iy+1),d=hash(ix+1,iy+1);
 return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy}
 function gen(s){
- seed=s;edits={};B=new Uint8Array(W*H);S=[];DUN=[];
+ seed=s;edits={};B=new Uint8Array(W*H);S=[];DUN=[];VIL=[];villagers=[];
  for(let x=0;x<W;x++){
   const h=Math.floor(22+terrainNoise(x/18,0)*10+terrainNoise(x/6,50)*3);S[x]=h;
   for(let y=h;y<H;y++){
@@ -130,12 +130,24 @@ function gen(s){
   for(let j=1;;j++){const x=rx-1-j,y=ry+rh-1-j;if(x<1)break;P(x,y,0);P(x,y-1,0);if(y-1<=S[x])break}
   P(rx+rw-1,ry+rh-1,8);P(rx+(rw>>1),ry+rh-1,8);
   DUN.push({x:rx,y:ry,w:rw,h:rh})}
+ // Деревни: две небольшие избы, крыши, окна, дверь и тропа.
+ for(let v=0;v<3;v++){
+  const cx=16+v*61;if(cx>W-12)continue;const ground=S[cx];
+  for(let dx=-9;dx<=9;dx++){const x=cx+dx;if(x>0&&x<W-1)P(x,S[x],5)}
+  for(const hx of [cx-6,cx+2]){const hy=S[hx]-4;
+   for(let dx=0;dx<6;dx++)for(let dy=0;dy<5;dy++)if(dy===0||dy===4||dx===0||dx===5)P(hx+dx,hy+dy,dy===0?4:5);
+   for(let dx=-1;dx<=6;dx++)P(hx+dx,hy-1,dx===0||dx===6?4:16);
+   P(hx+2,hy+2,20);P(hx+4,hy+2,20);P(hx+3,hy+3,19);
+   for(let dx=0;dx<6;dx++)P(hx+dx,S[hx+dx],5);
+  }
+  VIL.push({x:cx,y:ground});villagers.push({x:cx-2,y:ground-.01,dir:1,phase:v,home:cx,vx:0,g:true});
+ }
 }
 const solid=(x,y)=>x<0||x>=W||y>=H||(y>=0&&B[y*W+x]>0&&B[y*W+x]!==12&&B[y*W+x]!==19&&B[y*W+x]!==20);
 function setBlock(x,y,id){if(x<0||x>=W||y<0||y>=H)return;B[y*W+x]=id;edits[y*W+x]=id}
 function spawnDrop(id,x,y,n=1){if(id>0&&id<=20)drops.push({id,x,y,vx:(Math.random()-.5)*2,vy:-2,life:90,n})}
 function burst(x,y,color,count=8){for(let i=0;i<count;i++)particles.push({x,y,vx:(Math.random()-.5)*5,vy:-Math.random()*5-1,life:.45+Math.random()*.55,max:1,color,size:2+Math.random()*3})}
-function updateEffects(dt){for(const d of drops){d.life-=dt;d.vy=Math.min(14,d.vy+22*dt);d.x+=d.vx*dt;d.y+=d.vy*dt;if(solid(Math.floor(d.x),Math.floor(d.y+.3))){d.y=Math.floor(d.y)+.68;d.vy=-Math.abs(d.vy)*.28;d.vx*=.8}if(Math.hypot(d.x-me.x,d.y-me.y)<1.1){inv[d.id]=(inv[d.id]||0)+d.n;d.life=0;updHot();burst(d.x,d.y,'#ffe680',4);sfx('loot')}}drops=drops.filter(d=>d.life>0);for(const p of particles){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=8*dt}particles=particles.filter(p=>p.life>0);for(const b of bolts){b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;for(const m of mobs)if(!m.type&&Math.hypot(m.x-b.x,m.y-b.y)<.8){hitMob(m,5,Math.sign(b.vx));b.life=0;burst(m.x,m.y,'#a8eaff',12);break}}bolts=bolts.filter(b=>b.life>0)}
+function updateEffects(dt){for(const v of villagers){v.phase+=dt*2;v.x+=v.dir*dt*.22;v.vx=v.dir*.22;if(v.x<v.home-2)v.dir=1;if(v.x>v.home+2)v.dir=-1;v.y=S[Math.max(0,Math.min(W-1,Math.floor(v.x)))]-.01}for(const d of drops){d.life-=dt;d.vy=Math.min(14,d.vy+22*dt);d.x+=d.vx*dt;d.y+=d.vy*dt;if(solid(Math.floor(d.x),Math.floor(d.y+.3))){d.y=Math.floor(d.y)+.68;d.vy=-Math.abs(d.vy)*.28;d.vx*=.8}if(Math.hypot(d.x-me.x,d.y-me.y)<1.1){inv[d.id]=(inv[d.id]||0)+d.n;d.life=0;updHot();burst(d.x,d.y,'#ffe680',4);sfx('loot')}}drops=drops.filter(d=>d.life>0);for(const p of particles){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=8*dt}particles=particles.filter(p=>p.life>0);for(const b of bolts){b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;for(const m of mobs)if(!m.type&&Math.hypot(m.x-b.x,m.y-b.y)<.8){hitMob(m,5,Math.sign(b.vx));b.life=0;burst(m.x,m.y,'#a8eaff',12);break}}bolts=bolts.filter(b=>b.life>0)}
 function castSpell(){if(me.mana<20){setStatus('Недостаточно маны');return}me.mana-=20;bolts.push({x:me.x+me.f*.5,y:me.y-1,vx:me.f*11,vy:-.3,life:1.2});sfx('magic');burst(me.x+me.f*.6,me.y-1,'#9beaff',7);updHot()}
 function spawn(dx){me.x=W/2+dx;me.y=S[W>>1]-2;me.vx=me.vy=0;me.top=me.y}
 function updHP(){$('hp').textContent='❤️'.repeat(Math.max(0,me.hp))+'🖤'.repeat(10-Math.max(0,me.hp))}
@@ -148,7 +160,7 @@ function hit(x,y){
 const K={},J={l:0,r:0,up:0};let btnJump=false,jumpWasDown=false;
 function update(dt){
  if(K.cast){K.cast=0;castSpell()}const dir=((K.r||J.r)?1:0)-((K.l||J.l)?1:0);
- me.vx=dir*6;if(dir)me.f=dir;
+ me.vx=dir*6;if(dir)me.f=dir;me.anim=(me.anim||0)+dt*(dir?12:3);if(me.attackAnim>0)me.attackAnim=Math.max(0,me.attackAnim-dt);
  if((K.j||J.up||btnJump)&&me.g&&!jumpWasDown){me.vy=-13.5;me.g=false;sfx('jump')}
  jumpWasDown=!!(K.j||J.up||btnJump);
  me.vy=Math.min(me.vy+38*dt,26);
@@ -178,8 +190,12 @@ function resize(){
  document.documentElement.style.setProperty('--k',Math.max(1,Math.min(1.5,m/420)).toFixed(2))}
 addEventListener('resize',resize);resize();
 function drawPlayer(p,spr){
- const w=Math.round(HW*2*T),h=Math.round(PH*T),sx=Math.round((p.x-HW-cam.x)*T+innerWidth/2),sy=Math.round((p.y-PH-cam.y)*T+innerHeight/2);
- if(p.f<0){ctx.save();ctx.translate(sx+w,sy);ctx.scale(-1,1);ctx.drawImage(spr,0,0,w,h);ctx.restore()}else ctx.drawImage(spr,sx,sy,w,h)}
+ const w=Math.round(HW*2*T),h=Math.round(PH*T),baseX=(p.x-HW-cam.x)*T+innerWidth/2,baseY=(p.y-PH-cam.y)*T+innerHeight/2;
+ const walking=Math.abs(p.vx||0)>.15,phase=p.anim||performance.now()/100;
+ const bob=p.g===false?Math.sin(phase*1.6)*2:walking?Math.abs(Math.sin(phase))*3:0;
+ ctx.save();ctx.translate(baseX+w/2,baseY+h/2+bob);if(p.f<0)ctx.scale(-1,1);if(walking)ctx.rotate(Math.sin(phase)*.045);ctx.drawImage(spr,-w/2,-h/2,w,h);ctx.restore();
+ if(p.attackAnim>0){const k=1-p.attackAnim/.32,angle=-1.7+k*2.7;ctx.save();ctx.translate(baseX+w/2+(p.f<0?-1:1)*w*.15,baseY+h*.52+bob);if(p.f<0)ctx.scale(-1,1);ctx.rotate(angle);ctx.strokeStyle='#e6eef7';ctx.lineWidth=Math.max(2,T*.07);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(T*.72,0);ctx.stroke();ctx.strokeStyle='#d5a545';ctx.lineWidth=Math.max(2,T*.11);ctx.beginPath();ctx.moveTo(-T*.1,-T*.1);ctx.lineTo(-T*.1,T*.1);ctx.stroke();ctx.restore()}
+}
 function draw(){
  const w=innerWidth,h=innerHeight;
  const a=.5+.5*Math.cos(Date.now()/1000/180*Math.PI*2),nt=Math.max(0,Math.min(1,(.55-a)*2.2));
@@ -200,7 +216,7 @@ function draw(){
  // подсветка клетки
  if(hov){const[tx,ty]=hov;if(inReach(tx,ty)){ctx.strokeStyle="#fff";ctx.lineWidth=2;
   ctx.strokeRect((tx-cam.x)*T+w/2,(ty-cam.y)*T+h/2,T,T);ctx.lineWidth=1}}
- for(const m of mobs){drawPlayer(m,m.type?SPR[2]:SPR[1]);
+ for(const v of villagers)drawPlayer(v,SPR[3]);for(const m of mobs){drawPlayer(m,m.type?SPR[2]:SPR[1]);if(m.burning){const fx=(m.x-cam.x)*T+w/2,fy=(m.y-PH-cam.y)*T+h/2;ctx.fillStyle='#ff9b27';ctx.globalAlpha=.8;ctx.fillRect(fx,fy+Math.sin(performance.now()/45)*3,5,10);ctx.fillStyle='#ffe66d';ctx.fillRect(fx+2,fy+3,3,7);ctx.globalAlpha=1}
   const bx=(m.x-.4-cam.x)*T+w/2,by=(m.y-PH-.25-cam.y)*T+h/2;
   ctx.fillStyle="#400";ctx.fillRect(bx,by,.8*T,4);ctx.fillStyle="#e33";ctx.fillRect(bx,by,.8*T*Math.max(0,m.hp)/(m.type?8:6),4)}
  for(const d of drops){const bob=Math.sin(performance.now()/150+d.x)*3;ctx.drawImage(TEX[d.id]||TEX[3],(d.x-cam.x)*T+w/2-7,(d.y-cam.y)*T+h/2-7+bob,14,14);ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect((d.x-cam.x)*T+w/2-9,(d.y-cam.y)*T+h/2-9+bob,18,18)}for(const b of bolts){ctx.fillStyle='#b9f4ff';ctx.shadowColor='#69dfff';ctx.shadowBlur=15;ctx.beginPath();ctx.arc((b.x-cam.x)*T+w/2,(b.y-cam.y)*T+h/2,7,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.fillRect((p.x-cam.x)*T+w/2,(p.y-cam.y)*T+h/2,p.size,p.size)}ctx.globalAlpha=1;
@@ -225,6 +241,7 @@ function act(tx,ty,place){
 const tileAt=e=>[Math.floor((e.clientX-innerWidth/2)/T+cam.x),Math.floor((e.clientY-innerHeight/2)/T+cam.y)];
 let lastT='';
 cv.addEventListener('pointerdown',e=>{
+ if(e.button===0)me.attackAnim=.32;
  if(e.button===0&&HOT[slot]===19){castSpell();return}if(tryAttack(e))return;const[tx,ty]=tileAt(e);hov=[tx,ty];lastT=tx+','+ty;
  act(tx,ty,e.button===2||mode==='place')});
 cv.addEventListener('pointermove',e=>{
@@ -305,14 +322,14 @@ $('bSolo').onclick=()=>{hideMenu();setStatus('Одиночная игра')};
 /* ---------- мобы ---------- */
 let mobT=0,nid=1,atk=0;
 const night=()=>{const a=.5+.5*Math.cos(Date.now()/1000/180*Math.PI*2);return Math.max(0,Math.min(1,(.55-a)*2.2))};
-function addMob(type,x,y){mobs.push({id:nid++,x,y,vx:0,vy:0,g:false,type,f:1,hp:type?8:6,cd:1,kb:0})}
+function addMob(type,x,y){mobs.push({id:nid++,x,y,vx:0,vy:0,g:false,type,f:1,hp:type?8:6,cd:1,kb:0,anim:0,burn:0,burning:false})}
 function startMobs(){mobs=[];for(const d of DUN)for(let i=0;i<3;i++){const x=d.x+1+i*3+Math.random()*1.5;
  if(!solid(Math.floor(x),d.y+d.h-1)&&!solid(Math.floor(x),d.y+d.h-2))addMob(1,x,d.y+d.h-.01)}}
 function hitMob(m,d,dir){m.hp-=d;m.vx=dir*7;m.vy=-6;m.kb=.3;burst(m.x,m.y,m.type?'#e9f2ff':'#8cdd64',7);if(m.hp<=0){spawnDrop(m.type?17:2,m.x,m.y,1);if(Math.random()<.25)spawnDrop(13,m.x,m.y,1)}}
 function mobStep(m,dt,ps){
  let t=null,bd=1e9;for(const p of ps){const d=Math.abs(p.x-m.x)+Math.abs(p.y-m.y);if(d<bd){bd=d;t=p}}
  let dir=0;if(t&&bd<18&&Math.abs(t.x-m.x)>.4)dir=t.x>m.x?1:-1;
- if(m.kb>0)m.kb-=dt;else{m.vx=dir*(m.type?2.2:2.8);if(dir)m.f=dir}
+ m.anim=(m.anim||0)+dt*(dir?10:2);if(m.attackAnim>0)m.attackAnim=Math.max(0,m.attackAnim-dt);if(m.kb>0)m.kb-=dt;else{m.vx=dir*(m.type?2.2:2.8);if(dir)m.f=dir}
  m.vy=Math.min(m.vy+38*dt,26);
  let nx=m.x+m.vx*dt,bl=false;
  if(hit(nx,m.y)){bl=true;nx=m.vx>0?Math.floor(nx+HW)-HW-.001:Math.floor(nx-HW)+1+HW+.001}
@@ -330,8 +347,7 @@ function hostMobs(dt){
   if(nt>.5&&mobs.filter(m=>!m.type).length<4){
    const p=ps[Math.random()*ps.length|0],x=Math.floor(p.x+(Math.random()<.5?-1:1)*(10+Math.random()*6));
    if(x>2&&x<W-2&&!hit(x+.5,S[x]-.01))addMob(0,x+.5,S[x]-.01)}}
- for(const m of mobs){mobStep(m,dt,ps);
-  if(!m.type){if(nt<.15&&m.y<S[Math.floor(m.x)]+1.5)m.hp-=dt*1.5;if(ps.every(p=>Math.abs(p.x-m.x)>50))m.hp=0}}
+ for(const m of mobs){mobStep(m,dt,ps);const mx=Math.max(0,Math.min(W-1,Math.floor(m.x)));let sky=true;for(let yy=Math.max(0,Math.floor(m.y-PH));yy<S[mx];yy++)if(solid(mx,yy)){sky=false;break}m.burning=nt<.08&&sky;if(m.burning){m.burn=(m.burn||0)+dt;m.hp-=dt*2.8;if(m.burn>.16){m.burn=0;particles.push({x:m.x+(Math.random()-.5)*.4,y:m.y-PH+Math.random(),vx:(Math.random()-.5)*.6,vy:-2-Math.random()*2,life:.35,max:.35,color:Math.random()<.5?'#ff8b24':'#ffe05c',size:3+Math.random()*3})}}if(ps.every(p=>Math.abs(p.x-m.x)>50))m.hp=0;if(m.hp<=0&&!m.lootGiven){m.lootGiven=true;spawnDrop(m.type?17:2,m.x,m.y,1);burst(m.x,m.y,'#ffb34e',8)}}
  mobs=mobs.filter(m=>m.hp>0);
 }
 function mobsUpdate(dt){
@@ -345,8 +361,8 @@ function syncMobs(arr){
 function tryAttack(e){
  const wx=(e.clientX-innerWidth/2)/T+cam.x,wy=(e.clientY-innerHeight/2)/T+cam.y;
  for(const m of mobs)if(Math.abs(wx-m.x)<.8&&wy>m.y-PH-.3&&wy<m.y+.3&&Math.hypot(m.x-me.x,m.y-me.y)<4){
-  if(atk>0)return true;atk=.35;
-  if(isClient)send({t:'hit',id:m.id,d:2+2*me.sword});else hitMob(m,2+2*me.sword,me.x<m.x?1:-1);sfx('hit');
+  if(atk>0)return true;atk=.35;me.attackAnim=.32;
+  if(isClient)send({t:'hit',id:m.id,d:2+2*me.sword});else hitMob(m,2+2*me.sword,me.x<m.x?1:-1);m.attackAnim=.22;sfx('hit');
   return true}
  return false}
 setInterval(()=>{if(!isClient)send({t:'m',m:mobs.map(m=>[m.id,+m.x.toFixed(2),+m.y.toFixed(2),m.type,m.f,m.hp])})},100);
@@ -428,7 +444,7 @@ $('bFs').onclick=()=>{const d=document;if(d.fullscreenElement||d.webkitFullscree
 /* ---------- старт ---------- */
 const SK='mc2d-save';
 function save(){if(isClient)return;try{localStorage.setItem(SK,JSON.stringify({seed,edits,inv,x:me.x,y:me.y,hp:me.hp,tool:me.tool,sword:me.sword,mana:me.mana,axe:me.axe}))}catch(e){}}
-function validEdits(value){const out={};if(!value||typeof value!=='object')return out;for(const [k,v]of Object.entries(value)){const i=Number(k);if(Number.isInteger(i)&&i>=0&&i<B.length&&Number.isInteger(v)&&v>=0&&v<=12)out[i]=v}return out}
+function validEdits(value){const out={};if(!value||typeof value!=='object')return out;for(const [k,v]of Object.entries(value)){const i=Number(k);if(Number.isInteger(i)&&i>=0&&i<B.length&&Number.isInteger(v)&&v>=0&&v<=20)out[i]=v}return out}
 function load(){try{const s=JSON.parse(localStorage.getItem(SK));if(!s||!Number.isInteger(s.seed)||s.seed<1)return false;
  gen(s.seed);edits=validEdits(s.edits);for(const k in edits)B[k]=edits[k];if(s.inv&&typeof s.inv==='object')for(const k in inv){const n=Number(s.inv[k]);inv[k]=Number.isFinite(n)?Math.max(0,Math.min(999,n|0)):0}spawn(0);me.x=Number.isFinite(s.x)?Math.max(1,Math.min(W-1,s.x)):me.x;me.y=Number.isFinite(s.y)?Math.max(2,Math.min(H-1,s.y)):me.y;me.top=me.y;me.hp=Number.isFinite(s.hp)?Math.max(1,Math.min(10,s.hp)):10;me.tool=Number.isInteger(s.tool)?Math.max(0,Math.min(3,s.tool)):0;me.sword=Number.isInteger(s.sword)?Math.max(0,Math.min(2,s.sword)):0;me.mana=Number.isFinite(s.mana)?Math.max(0,Math.min(100,s.mana)):100;me.axe=Number.isInteger(s.axe)?Math.max(0,Math.min(2,s.axe)):0;return true}catch(e){return false}}
 function fresh(){gen(Math.floor(Math.random()*1e6)+1);spawn(0)}
